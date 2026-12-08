@@ -1,0 +1,7 @@
+{
+    "demo.not_found": "Kayıt bulunamadı",
+    "demo.max": "En fazla {max} adet",
+    "demo.only_tr": "Sadece TR",
+    "common.internal_server_error": "Sunucu hatası",
+    "common.route_not_found": "Uç nokta bulunamadı"
+}

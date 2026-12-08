@@ -13,20 +13,26 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  */
 final class CdnSource implements SourceInterface
 {
+    private readonly string $baseUrl;
+    private readonly string $namespace;
+
     /**
-     * @param string $baseUrl   blank disables the source
-     * @param string $namespace optional path prefix, e.g. an environment name
-     * @param string $project   "PLATFORM/project"
-     * @param float  $timeout   seconds, for both idle time and the whole request
+     * @param string|null $baseUrl   blank or null disables the source
+     * @param string|null $namespace optional path prefix, e.g. an environment name
+     * @param string      $project   "PLATFORM/project"
+     * @param float       $timeout   seconds, for both idle time and the whole request
      */
     public function __construct(
         private readonly ?HttpClientInterface $httpClient,
         private readonly PayloadParser $parser,
-        private readonly string $baseUrl,
-        private readonly string $namespace,
+        ?string $baseUrl,
+        ?string $namespace,
         private readonly string $project,
         private readonly float $timeout,
     ) {
+        // Null is what "%env(default::NAME)%" resolves to when NAME is not set.
+        $this->baseUrl = trim($baseUrl ?? '');
+        $this->namespace = trim($namespace ?? '');
     }
 
     public function name(): string
@@ -36,9 +42,9 @@ final class CdnSource implements SourceInterface
 
     public function url(): string
     {
-        $segments = [rtrim(trim($this->baseUrl), '/')];
+        $segments = [rtrim($this->baseUrl, '/')];
         foreach ([$this->namespace, 'translations', $this->project, 'translations.json'] as $segment) {
-            $segment = trim(trim($segment), '/');
+            $segment = trim($segment, '/');
             if ('' !== $segment) {
                 $segments[] = $segment;
             }
@@ -50,7 +56,7 @@ final class CdnSource implements SourceInterface
     public function load(): SourceResult
     {
         // Decided here and not at wiring time: the value usually comes from an env var.
-        if ('' === trim($this->baseUrl)) {
+        if ('' === $this->baseUrl) {
             return SourceResult::disabled();
         }
 

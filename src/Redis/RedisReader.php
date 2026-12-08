@@ -19,22 +19,26 @@ class RedisReader
     private ?object $client = null;
     private bool $failureLogged = false;
 
+    private readonly string $url;
+
     /**
-     * @param string $url        e.g. "redis://:password@host:6379"; blank means "not configured"
-     * @param bool   $cluster    treat the URL as the seed node of a Redis Cluster
-     * @param bool   $persistent reuse the connection across requests of the same PHP worker
+     * @param string|null $url        e.g. "redis://:password@host:6379"; blank or null means "not configured"
+     * @param bool        $cluster    treat the URL as the seed node of a Redis Cluster
+     * @param bool        $persistent reuse the connection across requests of the same PHP worker
      */
     public function __construct(
-        private readonly string $url,
+        ?string $url,
         private readonly bool $cluster,
         private readonly bool $persistent,
         private readonly ?LoggerInterface $logger = null,
     ) {
+        // Null is what "%env(default::NAME)%" resolves to when NAME is not set.
+        $this->url = trim($url ?? '');
     }
 
     public function isConfigured(): bool
     {
-        return '' !== trim($this->url);
+        return '' !== $this->url;
     }
 
     /**

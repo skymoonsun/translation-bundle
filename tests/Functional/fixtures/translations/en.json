@@ -1,0 +1,5 @@
+{
+    "demo.not_found": "Record not found",
+    "demo.max": "At most {max} items",
+    "common.route_not_found": "No such endpoint"
+}
