@@ -16,13 +16,17 @@ class RedisReader
     private const CONNECTION_ID = 'remote_translation';
     private const TIMEOUT = 0.5;
 
+    /** URL scheme => Predis connection scheme. */
+    private const SCHEMES = ['redis' => 'tcp', 'tcp' => 'tcp', 'rediss' => 'tls', 'tls' => 'tls'];
+
     private ?object $client = null;
     private bool $failureLogged = false;
 
     private readonly string $url;
 
     /**
-     * @param string|null $url        e.g. "redis://:password@host:6379"; blank or null means "not configured"
+     * @param string|null $url        "redis://user:password@host:6379" (or rediss://, tcp://, tls://), with user
+     *                                and password percent-encoded; blank or null means "not configured"
      * @param bool        $cluster    treat the URL as the seed node of a Redis Cluster
      * @param bool        $persistent reuse the connection across requests of the same PHP worker
      */
@@ -48,7 +52,16 @@ class RedisReader
      */
     public function get(string $key): ?string
     {
-        $value = $this->client()->get($key);
+        try {
+            $value = $this->client()->get($key);
+        } catch (\Throwable $e) {
+            // A cluster client forgets a node it could not reach and never tries
+            // it again, so a client that failed is not kept: the next read starts
+            // from a fresh one. Matters for workers that live for hours.
+            $this->client = null;
+
+            throw $e;
+        }
 
         return null === $value ? null : (string) $value;
     }
@@ -56,37 +69,50 @@ class RedisReader
     /**
      * Arguments for new \Predis\Client(...), or null for a URL that cannot be used.
      *
-     * Credentials are repeated in the "parameters" option because a cluster
-     * client opens connections to nodes it discovers, and those only get the
-     * shared parameters, never the seed URL.
+     * The URL is taken apart here and handed over as plain parameters, never
+     * as a string. A cluster client opens connections to nodes it discovers,
+     * and those only get the shared "parameters" option; building the seed
+     * from the same values keeps scheme and credentials identical on every
+     * connection.
      *
-     * @return array{0: string|list<string>, 1: array<string, mixed>}|null
+     * @return array{0: array<string, mixed>|list<array<string, mixed>>, 1: array<string, mixed>}|null
      */
-    public static function buildArguments(string $url, bool $cluster, bool $persistent): ?array
+    public static function buildArguments(?string $url, bool $cluster, bool $persistent): ?array
     {
-        $url = trim($url);
-        $parts = parse_url($url);
-        if (!\is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
+        $parts = parse_url(trim($url ?? ''));
+        if (!\is_array($parts)) {
             return null;
         }
 
-        $parameters = [];
+        $scheme = self::SCHEMES[strtolower($parts['scheme'] ?? '')] ?? null;
+        $host = trim($parts['host'] ?? '', '[]');
+        if (null === $scheme || '' === $host) {
+            return null;
+        }
+
+        $shared = ['scheme' => $scheme];
         if ('' !== ($parts['user'] ?? '')) {
-            $parameters['username'] = rawurldecode($parts['user']);
+            $shared['username'] = rawurldecode($parts['user']);
         }
         if ('' !== ($parts['pass'] ?? '')) {
-            $parameters['password'] = rawurldecode($parts['pass']);
+            $shared['password'] = rawurldecode($parts['pass']);
         }
-        $parameters['persistent'] = $persistent;
-        $parameters['conn_uid'] = self::CONNECTION_ID;
-        $parameters['timeout'] = self::TIMEOUT;
-        $parameters['read_write_timeout'] = self::TIMEOUT;
+        $shared['persistent'] = $persistent;
+        $shared['conn_uid'] = self::CONNECTION_ID;
+        $shared['timeout'] = self::TIMEOUT;
+        $shared['read_write_timeout'] = self::TIMEOUT;
+
+        $seed = ['host' => $host, 'port' => $parts['port'] ?? 6379] + $shared;
 
         if ($cluster) {
-            return [[$url], ['cluster' => 'redis', 'parameters' => $parameters]];
+            return [[$seed], ['cluster' => 'redis', 'parameters' => $shared]];
         }
 
-        return [$url, ['parameters' => $parameters]];
+        if (1 === preg_match('#^/(\d+)$#', $parts['path'] ?? '', $matches)) {
+            $seed['database'] = (int) $matches[1];
+        }
+
+        return [$seed, []];
     }
 
     private function client(): object
@@ -106,7 +132,7 @@ class RedisReader
         // The URL itself is never put into a message: it may carry a password.
         $arguments = self::buildArguments($this->url, $this->cluster, $this->persistent);
         if (null === $arguments) {
-            throw new \RuntimeException('The configured Redis URL is not a valid URL.');
+            throw new \RuntimeException('The configured Redis URL cannot be used: expected redis://, rediss://, tcp:// or tls:// followed by a host.');
         }
 
         try {
