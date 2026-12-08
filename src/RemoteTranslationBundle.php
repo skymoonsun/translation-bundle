@@ -6,6 +6,7 @@ namespace Skymoonsun\TranslationBundle;
 
 use Skymoonsun\TranslationBundle\Catalog\Catalog;
 use Skymoonsun\TranslationBundle\Catalog\PayloadParser;
+use Skymoonsun\TranslationBundle\Command\StatusCommand;
 use Skymoonsun\TranslationBundle\EventListener\ExceptionListener;
 use Skymoonsun\TranslationBundle\EventListener\HttpExceptionListener;
 use Skymoonsun\TranslationBundle\EventListener\ValidationExceptionListener;
@@ -15,6 +16,7 @@ use Skymoonsun\TranslationBundle\Source\CdnSource;
 use Skymoonsun\TranslationBundle\Source\LocalFileSource;
 use Skymoonsun\TranslationBundle\Source\RedisSource;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
+use Symfony\Component\Console\Command\Command;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
@@ -189,6 +191,16 @@ final class RemoteTranslationBundle extends AbstractBundle
         ]);
 
         $services->set(MessageTranslator::class)->args([service(Catalog::class), service(LocaleResolver::class)]);
+
+        if (class_exists(Command::class)) {
+            $services->set(StatusCommand::class)
+                ->args([
+                    service(Catalog::class),
+                    [service(CdnSource::class), service(RedisSource::class), service(LocalFileSource::class)],
+                    $config['project'],
+                ])
+                ->tag('console.command');
+        }
 
         // Negative priorities: error tracking and the framework's own logging
         // (priority 0 and above) have run by then, and an application's own

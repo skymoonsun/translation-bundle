@@ -12,7 +12,9 @@ use Skymoonsun\TranslationBundle\MessageTranslator;
 use Skymoonsun\TranslationBundle\Source\CdnSource;
 use Skymoonsun\TranslationBundle\Source\RedisSource;
 use Skymoonsun\TranslationBundle\Tests\Support\MemoryLogger;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -199,6 +201,20 @@ final class BundleTest extends TestCase
 
         self::assertSame('Kayıt bulunamadı', $kernel->handle(Request::create('/api/ok'))->getContent());
         self::assertTrue($this->logger($kernel)->has('warning', 'source "redis" failed'));
+    }
+
+    public function testCommandIsRegistered(): void
+    {
+        $application = new Application($this->kernel());
+
+        self::assertTrue($application->has('remote-translation:status'));
+
+        $tester = new CommandTester($application->find('remote-translation:status'));
+
+        self::assertSame(0, $tester->execute([]));
+        self::assertMatchesRegularExpression('/cdn\s.*disabled/i', $tester->getDisplay());
+        self::assertMatchesRegularExpression('/redis\s.*disabled/i', $tester->getDisplay());
+        self::assertMatchesRegularExpression('/local\s.*ok/i', $tester->getDisplay());
     }
 
     public function testRejectsProjectWithoutPlatform(): void
