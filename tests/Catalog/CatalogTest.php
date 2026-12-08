@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Skymoonsun\TranslationBundle\Tests\Catalog;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\AbstractLogger;
@@ -14,6 +15,7 @@ use Skymoonsun\TranslationBundle\Source\SourceResult;
 use Skymoonsun\TranslationBundle\Tests\Support\ClockedCatalog;
 use Skymoonsun\TranslationBundle\Tests\Support\FakeSource;
 use Skymoonsun\TranslationBundle\Tests\Support\MemoryLogger;
+use Skymoonsun\TranslationBundle\Tests\Support\SpyPool;
 use Skymoonsun\TranslationBundle\Tests\Support\ThrowingPool;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 
@@ -293,18 +295,85 @@ final class CatalogTest extends TestCase
         self::assertTrue($this->logger->has('warning', 'source exploded'));
     }
 
-    public function testFailedLoadIsRetriedOnlyAfterTheInterval(): void
+    #[DataProvider('pools')]
+    public function testFailedLoadIsRetriedOnlyAfterHalfAMinute(CacheItemPoolInterface $pool): void
     {
         $cdn = new FakeSource('cdn', SourceResult::error('down'));
-        $catalog = $this->catalog([$cdn]);
+        $catalog = $this->catalog([$cdn], pool: $pool);
 
         $catalog->messages();
         $catalog->messages();
         self::assertSame(1, $cdn->calls);
 
+        $catalog->time += 20;
+        self::assertSame([], $catalog->messages());
+        self::assertSame(1, $cdn->calls);
+
         $catalog->time += 10;
         $catalog->messages();
         self::assertSame(2, $cdn->calls);
+    }
+
+    public static function pools(): array
+    {
+        return ['working pool' => [new ArrayAdapter()], 'broken pool' => [new ThrowingPool()]];
+    }
+
+    /**
+     * Without this every request of an outage would wait for the same timeouts again.
+     */
+    public function testFailedLoadIsRememberedAcrossInstances(): void
+    {
+        $this->catalog([new FakeSource('cdn', SourceResult::error('down'))])->messages();
+        $this->logger->records = [];
+
+        $cdn = new FakeSource('cdn', self::ok('cdn', 1, self::V1));
+        $second = $this->catalog([$cdn]);
+        self::assertSame([], $second->messages());
+        self::assertSame(0, $cdn->calls);
+        self::assertSame([], $this->logger->records);
+
+        $third = $this->catalog([$cdn]);
+        $third->time += 30;
+        self::assertSame(self::V1, $third->messages());
+        self::assertSame(1, $cdn->calls);
+    }
+
+    public function testRefreshIgnoresAnEarlierFailure(): void
+    {
+        $cdn = new FakeSource('cdn', SourceResult::error('down'), self::ok('cdn', 1, self::V1));
+        $catalog = $this->catalog([$cdn]);
+
+        self::assertSame([], $catalog->messages());
+        $catalog->refresh();
+
+        self::assertSame(self::V1, $catalog->messages());
+        self::assertSame(self::V1, $this->catalog([])->messages());
+    }
+
+    public function testPoolEntriesCarryTheirLifetimes(): void
+    {
+        $pool = new SpyPool();
+        $hash = md5('BACKEND/demo');
+
+        $this->catalog([new FakeSource('cdn', self::ok('cdn', 1, self::V1))], pool: $pool)->messages();
+        self::assertSame(['remote_translation.payload.'.$hash => 3600], $pool->lifetimes);
+
+        $pool->lifetimes = [];
+        $this->catalog([], new FakeSource('redis', self::ok('redis', 2, self::V2)), pool: $pool)->messages();
+        self::assertSame(
+            ['remote_translation.checked_at.'.$hash => 100, 'remote_translation.payload.'.$hash => 3600],
+            $pool->lifetimes,
+        );
+    }
+
+    public function testFailureMemoIsShortLived(): void
+    {
+        $pool = new SpyPool();
+
+        $this->catalog([new FakeSource('cdn', SourceResult::error('down'))], pool: $pool)->messages();
+
+        self::assertSame(['remote_translation.failed_at.'.md5('BACKEND/demo') => 30], $pool->lifetimes);
     }
 
     public function testLoggerFailureDoesNotBreakLoading(): void

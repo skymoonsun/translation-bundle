@@ -25,6 +25,9 @@ class Catalog
 {
     private const KEY_PREFIX = 'remote_translation';
 
+    /** After a load in which no source had messages, nobody tries again for this long. */
+    private const FAILURE_RETRY_SECONDS = 30;
+
     private ?Payload $payload = null;
     private ?int $loadedAt = null;
 
@@ -34,9 +37,13 @@ class Catalog
     /** @var array<string, array<string, string>>|null */
     private ?array $offlineMessages = null;
 
+    /** Last time loading from the sources gave nothing, as far as this object knows. */
+    private ?int $failedAt = null;
+
     private bool $poolFailureLogged = false;
     private readonly string $payloadKey;
     private readonly string $checkedAtKey;
+    private readonly string $failedAtKey;
 
     /**
      * @param iterable<SourceInterface> $sources            tried in order; the first with messages wins
@@ -60,6 +67,7 @@ class Catalog
         $hash = md5($project);
         $this->payloadKey = self::KEY_PREFIX.'.payload.'.$hash;
         $this->checkedAtKey = self::KEY_PREFIX.'.checked_at.'.$hash;
+        $this->failedAtKey = self::KEY_PREFIX.'.failed_at.'.$hash;
     }
 
     /**
@@ -80,9 +88,10 @@ class Catalog
         $this->payload = null;
         $this->loadedAt = null;
         $this->offlineMessages = null;
+        $this->failedAt = null;
 
         try {
-            $this->cache->deleteItems([$this->payloadKey, $this->checkedAtKey]);
+            $this->cache->deleteItems([$this->payloadKey, $this->checkedAtKey, $this->failedAtKey]);
         } catch (\Throwable $e) {
             $this->poolFailed($e);
         }
@@ -120,8 +129,8 @@ class Catalog
     {
         $now = $this->now();
 
-        // Within one interval the in-process state is final, including "nothing
-        // could be loaded": a failed load is not repeated for every message.
+        // Within one interval the in-process state is final: one request does
+        // not look at the pool again for every message it translates.
         if (null !== $this->syncedAt && $now - $this->syncedAt < max(1, $this->versionPollSeconds)) {
             return $this->payload?->messages ?? [];
         }
@@ -136,10 +145,10 @@ class Catalog
             $this->loadedAt = null;
         }
 
-        if (null === $this->payload) {
-            $this->loadFromSources($now);
-        } else {
+        if (null !== $this->payload) {
             $this->adoptRepublished($now);
+        } elseif (!$this->failedRecently($now)) {
+            $this->loadFromSources($now);
         }
 
         return $this->payload?->messages ?? [];
@@ -180,6 +189,7 @@ class Catalog
             $result = $this->load($source);
 
             if (null !== $result->payload) {
+                $this->failedAt = null;
                 $this->adopt($result->payload, $now);
 
                 return;
@@ -188,7 +198,44 @@ class Catalog
             $this->warnOnError($source, $result);
         }
 
-        $this->log('error', 'no source returned messages for project "{project}"; keys will be returned untranslated');
+        $this->rememberFailure($now);
+        $this->log('error', 'no source returned messages for project "{project}"; keys are returned untranslated, next attempt in {retry} seconds', [
+            'retry' => self::FAILURE_RETRY_SECONDS,
+        ]);
+    }
+
+    /**
+     * Whether a load found nothing a moment ago, in this process or in another
+     * one sharing the pool. Without this, every request of an outage would
+     * wait for the same timeouts again.
+     */
+    private function failedRecently(int $now): bool
+    {
+        if (null === $this->failedAt) {
+            try {
+                $item = $this->cache->getItem($this->failedAtKey);
+                $failedAt = $item->isHit() ? $item->get() : null;
+                $this->failedAt = \is_int($failedAt) ? $failedAt : null;
+            } catch (\Throwable $e) {
+                $this->poolFailed($e);
+            }
+        }
+
+        return null !== $this->failedAt && $now - $this->failedAt < self::FAILURE_RETRY_SECONDS;
+    }
+
+    private function rememberFailure(int $now): void
+    {
+        $this->failedAt = $now;
+
+        try {
+            $item = $this->cache->getItem($this->failedAtKey);
+            $item->set($now);
+            $item->expiresAfter(self::FAILURE_RETRY_SECONDS);
+            $this->cache->save($item);
+        } catch (\Throwable $e) {
+            $this->poolFailed($e);
+        }
     }
 
     private function adoptRepublished(int $now): void
