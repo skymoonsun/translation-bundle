@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Skymoonsun\TranslationBundle\Tests\EventListener;
 
 use Skymoonsun\TranslationBundle\EventListener\ExceptionListener;
-use Symfony\Component\HttpFoundation\Exception\BadRequestException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 final class ExceptionListenerTest extends ListenerTestCase
@@ -42,19 +41,6 @@ final class ExceptionListenerTest extends ListenerTestCase
         $this->listener()($event);
 
         self::assertSame(500, $event->getResponse()?->getStatusCode());
-    }
-
-    public function testMalformedRequestIsAClientError(): void
-    {
-        $event = $this->event(new BadRequestException('Request body contains invalid JSON'));
-
-        $this->listener()($event);
-
-        self::assertSame(400, $event->getResponse()?->getStatusCode());
-        self::assertSame(
-            ['success' => false, 'message' => 'An error occurred', 'errors' => ['An error occurred'], 'code' => 'HTTP_ERROR'],
-            self::body($event),
-        );
     }
 
     public function testSkippedInDebug(): void

@@ -11,9 +11,11 @@ use Symfony\Component\Validator\ConstraintViolationInterface;
 use Symfony\Component\Validator\Exception\ValidationFailedException;
 
 /**
- * Turns a failed request validation (422 carrying a ValidationFailedException,
- * as #[MapRequestPayload] and #[MapQueryString] produce) into the error
- * envelope, with one "Label: message" line per violation.
+ * Turns a failed request validation into the error envelope, with one
+ * "Label: message" line per violation. It handles a 422 that carries a
+ * ValidationFailedException: what #[MapRequestPayload] throws by default,
+ * and #[MapQueryString] when given validationFailedStatusCode: 422 (its
+ * default is 404, which is left to the HTTP listener).
  */
 final class ValidationExceptionListener
 {

@@ -13,7 +13,7 @@ Your code carries keys; the text is looked up when the response is built, in the
 composer require skymoonsun/translation-bundle
 ```
 
-Symfony Flex registers the bundle for you. Without Flex, add it to `config/bundles.php`:
+Then register the bundle in `config/bundles.php` (Symfony Flex does not do this for you):
 
 ```php
 return [
@@ -48,7 +48,7 @@ remote_translation:
         timeout: 5                    # seconds
 
     redis:
-        url: ''                       # e.g. 'redis://:password@redis.example.com:6379'; empty disables the Redis source
+        url: ''                       # e.g. 'redis://:password@redis.example.com:6379' (or rediss://); empty disables the Redis source
         key: ''                       # the full key the publisher writes; empty disables the Redis source
         cluster: true                 # treat the URL as the seed node of a Redis Cluster
         persistent: true
@@ -131,7 +131,7 @@ A local file is a flat map of one locale, for example `src/Resources/translation
 
 ### Failures
 
-A failing source is logged as a `warning` and the next one is tried; a source that is switched off logs nothing. When no source has messages, one `error` is logged and keys are returned as they are. Nothing in this bundle throws into your code because a source, the cache pool or the logger failed.
+A failing source is logged as a `warning` and the next one is tried; a source that is switched off logs nothing. When no source has messages, one `error` is logged, keys are returned as they are, and the sources are left alone for 30 seconds so that an outage does not slow every request down. Nothing in this bundle throws into your code because a source, the cache pool or the logger failed.
 
 ## Usage
 
@@ -211,7 +211,7 @@ Three optional `kernel.exception` listeners answer requests under `api_path_pref
 
 | Config | Priority | Handles | Response |
 | --- | --- | --- | --- |
-| `listeners.validation` | -16 | a 422 `HttpException` whose previous exception is a `ValidationFailedException` (what `#[MapRequestPayload]` and `#[MapQueryString]` throw) | 422, code `VALIDATION_ERROR`, one error per violation |
+| `listeners.validation` | -16 | a 422 `HttpException` whose previous exception is a `ValidationFailedException` (what `#[MapRequestPayload]` throws) | 422, code `VALIDATION_ERROR`, one error per violation |
 | `listeners.http_exception` | -32 | every other `HttpExceptionInterface` | status and headers of the exception, code `HTTP_ERROR` |
 | `listeners.exception` | -64 | everything else | 500, code `INTERNAL_SERVER_ERROR` |
 
@@ -240,10 +240,13 @@ public string $title;
 - The label comes from the property path: `items[0].startTime` is looked up as `validation.field.items` and `validation.field.start_time` and joined with ` / `. A segment without a translation stands for itself.
 - The text is the translated message key; the violation's parameters are the placeholders, e.g. `"validation.too_long": "At most {{ limit }} characters."`. A message that is not a key is used as Symfony rendered it.
 - A value of the wrong type in the request body is reported by Symfony before validation runs, with a fixed message. It is translated through `validation.invalid_type` (placeholder `{{ type }}`).
+- `#[MapQueryString]` answers a failed validation with 404 by default, which this listener does not handle. Give it the same treatment with `#[MapQueryString(validationFailedStatusCode: 422)]`.
 
 ### Generic listener
 
-Never shows the real exception message to the client. It does nothing while `kernel.debug` is on, so the framework's error page stays available during development. A request the framework could not read at all is answered with 400 and `common.error`.
+Never shows the real exception message to the client. It does nothing while `kernel.debug` is on, so the framework's error page stays available during development.
+
+A request the framework could not read (a body that is not valid JSON, for instance) never gets here: Symfony reports it as a 400 HTTP exception, which the HTTP listener answers.
 
 ### Keys the bundle looks up
 

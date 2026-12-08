@@ -105,6 +105,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
     {
         $routes->add('ok', '/api/ok')->controller([TestController::class, 'ok'])->methods(['GET']);
         $routes->add('boom', '/api/boom')->controller([TestController::class, 'boom'])->methods(['GET']);
+        $routes->add('unreadable', '/api/unreadable')->controller([TestController::class, 'unreadable'])->methods(['GET']);
         $routes->add('outside', '/health/boom')->controller([TestController::class, 'outside'])->methods(['GET']);
     }
 }

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Skymoonsun\TranslationBundle\EventListener;
 
 use Skymoonsun\TranslationBundle\MessageTranslator;
-use Symfony\Component\HttpFoundation\Exception\RequestExceptionInterface;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
@@ -30,15 +29,6 @@ final class ExceptionListener
     {
         $exception = $event->getThrowable();
         if ($this->debug || $exception instanceof HttpExceptionInterface || !$this->isApiRequest($event)) {
-            return;
-        }
-
-        // A request the framework could not read (malformed JSON body, untrusted
-        // host...) is the client's fault; the framework itself answers these with 400.
-        if ($exception instanceof RequestExceptionInterface) {
-            $message = $this->text('common.error', [], 'An error occurred');
-            $event->setResponse(ApiErrorResponse::create($message, [$message], HttpExceptionListener::CODE, 400));
-
             return;
         }
 

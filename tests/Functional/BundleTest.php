@@ -120,6 +120,21 @@ final class BundleTest extends TestCase
         self::assertSame('GET', $response->headers->get('Allow'));
     }
 
+    /**
+     * The kernel turns a request it cannot read into a 400 HTTP exception
+     * before any listener runs, so this is the HTTP listener's case.
+     */
+    public function testUnreadableRequestIsAClientError(): void
+    {
+        $response = $this->kernel(self::ALL_LISTENERS_ON)->handle(Request::create('/api/unreadable'));
+
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame(
+            ['success' => false, 'message' => 'Could not decode request body.', 'errors' => ['Could not decode request body.'], 'code' => 'HTTP_ERROR'],
+            self::envelope($response),
+        );
+    }
+
     public function testTraitIsAutowiredIntoControllers(): void
     {
         $kernel = $this->kernel();
