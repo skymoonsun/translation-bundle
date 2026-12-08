@@ -16,6 +16,7 @@ use Skymoonsun\TranslationBundle\Source\CdnSource;
 use Skymoonsun\TranslationBundle\Source\LocalFileSource;
 use Skymoonsun\TranslationBundle\Source\RedisSource;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -74,10 +75,12 @@ final class RemoteTranslationBundle extends AbstractBundle
                     ->addDefaultsIfNotSet()
                     ->children()
                         ->scalarNode('pool')->defaultValue('cache.app')->cannotBeEmpty()->end()
+                        // No min(1) here: older Symfony versions check an "%env(int:...)%" value against
+                        // a sample 0 and would reject it. A literal value is checked in loadExtension(),
+                        // a value from the environment when the catalog is built.
                         ->integerNode('ttl')
-                            ->info('Seconds a loaded payload is kept.')
+                            ->info('Seconds a loaded payload is kept; at least 1. An "%env(int:NAME)%" value works too.')
                             ->defaultValue(3600)
-                            ->min(1)
                         ->end()
                         ->integerNode('version_poll_seconds')
                             ->info('Minimum seconds between two checks for a republished version in Redis.')
@@ -142,6 +145,11 @@ final class RemoteTranslationBundle extends AbstractBundle
     {
         if (!\in_array($config['redis']['url'], ['', null], true) && !class_exists(\Predis\Client::class)) {
             throw new \LogicException('"remote_translation.redis.url" is set, but the Redis source needs Predis. Run "composer require predis/predis", or leave the URL empty.');
+        }
+
+        // An env value is still a placeholder string here.
+        if (\is_int($config['cache']['ttl']) && $config['cache']['ttl'] < 1) {
+            throw new InvalidConfigurationException(\sprintf('The value %d is too small for path "remote_translation.cache.ttl". Should be greater than or equal to 1.', $config['cache']['ttl']));
         }
 
         $services = $container->services();

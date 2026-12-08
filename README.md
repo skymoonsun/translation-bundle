@@ -83,6 +83,19 @@ remote_translation:
 
 Whether a source is switched off is decided when it is used, not when the container is built, so an empty (or null) value at runtime simply disables that source. Give the variables an empty default as above: an environment that does not define them then falls back to the local files instead of failing.
 
+`cache.ttl` can come from the environment too:
+
+```yaml
+parameters:
+    env(TRANSLATION_CACHE_TTL): '3600'
+
+remote_translation:
+    cache:
+        ttl: '%env(int:TRANSLATION_CACHE_TTL)%'
+```
+
+A literal `ttl` below 1 is rejected when the container is built. A value from the environment is checked when the catalog is created: below 1, or not a number, it throws instead of silently caching nothing.
+
 ## Where translations come from
 
 Sources are tried in this order and the first one that has messages wins:

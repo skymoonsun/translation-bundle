@@ -63,6 +63,12 @@ class Catalog
         private readonly int $versionPollSeconds,
         private readonly ?LoggerInterface $logger = null,
     ) {
+        // A ttl from the environment is only known now. Below 1 nothing would stay cached and every
+        // request would load the payload again, so a wrong value fails loudly instead.
+        if ($ttl < 1) {
+            throw new \InvalidArgumentException(\sprintf('remote_translation cache.ttl must be at least 1 second, %d given.', $ttl));
+        }
+
         // PSR-6 reserves {}()/\@: in keys, and a project name contains a slash.
         $hash = md5($project);
         $this->payloadKey = self::KEY_PREFIX.'.payload.'.$hash;

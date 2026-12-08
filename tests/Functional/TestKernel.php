@@ -6,6 +6,7 @@ namespace Skymoonsun\TranslationBundle\Tests\Functional;
 
 use Skymoonsun\TranslationBundle\RemoteTranslationBundle;
 use Skymoonsun\TranslationBundle\Tests\Support\MemoryLogger;
+use Skymoonsun\TranslationBundle\Tests\Support\SpyPool;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
@@ -94,6 +95,8 @@ final class TestKernel extends Kernel implements CompilerPassInterface
         $services = $container->services();
         $services->set('logger', MemoryLogger::class)->public();
         $services->set('http_client', MockHttpClient::class)->public();
+        // A pool that records each entry's lifetime; select it with cache.pool: 'test.spy_pool'.
+        $services->set('test.spy_pool', SpyPool::class)->public();
         $services->set(TestController::class)
             ->autowire()
             ->autoconfigure()

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Skymoonsun\TranslationBundle\Tests\Functional;
 
 use PHPUnit\Framework\TestCase;
+use Skymoonsun\TranslationBundle\Catalog\Catalog;
 use Skymoonsun\TranslationBundle\EventListener\ExceptionListener;
 use Skymoonsun\TranslationBundle\EventListener\HttpExceptionListener;
 use Skymoonsun\TranslationBundle\EventListener\ValidationExceptionListener;
@@ -31,7 +32,7 @@ final class BundleTest extends TestCase
 
     private const ALL_LISTENERS_ON = ['listeners' => ['validation' => true, 'http_exception' => true, 'exception' => true]];
 
-    private const ENV_NAMES = ['TEST_CDN_URL', 'TEST_REDIS_URL', 'TEST_REDIS_KEY'];
+    private const ENV_NAMES = ['TEST_CDN_URL', 'TEST_REDIS_URL', 'TEST_REDIS_KEY', 'TEST_CACHE_TTL'];
 
     /** @var list<TestKernel> */
     private array $kernels = [];
@@ -230,6 +231,38 @@ final class BundleTest extends TestCase
         self::assertMatchesRegularExpression('/cdn\s.*disabled/i', $tester->getDisplay());
         self::assertMatchesRegularExpression('/redis\s.*disabled/i', $tester->getDisplay());
         self::assertMatchesRegularExpression('/local\s.*ok/i', $tester->getDisplay());
+    }
+
+    public function testCacheTtlCanComeFromAnIntEnvValue(): void
+    {
+        $_ENV['TEST_CACHE_TTL'] = '120';
+
+        $kernel = $this->kernel(['cache' => ['pool' => 'test.spy_pool', 'ttl' => '%env(int:TEST_CACHE_TTL)%']]);
+        $kernel->handle(Request::create('/api/ok'));
+
+        $lifetimes = $kernel->getContainer()->get('test.spy_pool')->lifetimes;
+        $payload = array_filter($lifetimes, static fn (string $key): bool => str_contains($key, '.payload.'), \ARRAY_FILTER_USE_KEY);
+        self::assertSame([120], array_values($payload));
+    }
+
+    public function testEnvCacheTtlBelowOneFailsWhenTheCatalogIsBuilt(): void
+    {
+        $_ENV['TEST_CACHE_TTL'] = '0';
+
+        $kernel = $this->kernel(['cache' => ['ttl' => '%env(int:TEST_CACHE_TTL)%']]);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('cache.ttl');
+
+        $kernel->getContainer()->get(Catalog::class);
+    }
+
+    public function testRejectsCacheTtlBelowOne(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('remote_translation.cache.ttl');
+
+        $this->kernel(['cache' => ['ttl' => 0]]);
     }
 
     public function testRejectsProjectWithoutPlatform(): void
